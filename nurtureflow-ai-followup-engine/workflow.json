@@ -1,0 +1,1795 @@
+[
+  {
+    "name": "NurtureFlow AI \u2014 \u2460 Enrollment",
+    "nodes": [
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-000000000001",
+        "name": "Enroll Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.1,
+        "position": [
+          0,
+          200
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "nf-enroll",
+          "responseMode": "responseNode",
+          "options": {}
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-000000000002",
+        "name": "Manual Test",
+        "type": "n8n-nodes-base.manualTrigger",
+        "typeVersion": 1,
+        "position": [
+          0,
+          460
+        ],
+        "parameters": {}
+      },
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-000000000003",
+        "name": "Sample Lead",
+        "type": "n8n-nodes-base.set",
+        "typeVersion": 3.4,
+        "position": [
+          220,
+          460
+        ],
+        "parameters": {
+          "assignments": {
+            "assignments": [
+              {
+                "id": "s1",
+                "name": "name",
+                "value": "Jordan Avery",
+                "type": "string"
+              },
+              {
+                "id": "s2",
+                "name": "email",
+                "value": "jordan.avery+demo@example.com",
+                "type": "string"
+              },
+              {
+                "id": "s3",
+                "name": "phone",
+                "value": "+15555550103",
+                "type": "string"
+              },
+              {
+                "id": "s4",
+                "name": "company",
+                "value": "Avery Growth Partners",
+                "type": "string"
+              },
+              {
+                "id": "s5",
+                "name": "pain_points",
+                "value": "Downloaded the pricing guide, asked about onboarding, then went quiet for a week",
+                "type": "string"
+              },
+              {
+                "id": "s6",
+                "name": "source",
+                "value": "manual-test",
+                "type": "string"
+              }
+            ]
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-000000000004",
+        "name": "Normalize & Assign Variant",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          320
+        ],
+        "parameters": {
+          "jsCode": "const src = $input.first().json;\nconst b = src.body || src;\nconst email = (b.email || '').toString().trim().toLowerCase();\nconst rnd = Math.random() < 0.5 ? 'A' : 'B';\nconst now = new Date().toISOString();\nconst lead_id = 'L' + Date.now().toString(36).toUpperCase();\nreturn [{ json: {\n  lead_id: lead_id,\n  name: (b.name || b.first_name || '').toString().trim(),\n  email: email,\n  phone: (b.phone || '').toString().trim(),\n  company: (b.company || '').toString().trim(),\n  pain_points: (b.pain_points || b.notes || '').toString().trim(),\n  source: (b.source || 'webhook').toString().trim(),\n  sequence_id: (b.sequence_id || 'seq_default').toString(),\n  variant: (b.variant || rnd).toString().toUpperCase(),\n  current_step: 0,\n  status: 'active',\n  next_action_at: now,\n  last_sent_at: '',\n  last_channel: '',\n  opens: 0,\n  replies: 0,\n  enrolled_at: now,\n  interaction_log: '',\n  notes: ''\n} }];"
+        }
+      },
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-000000000005",
+        "name": "Read Lead Ledger",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          660,
+          320
+        ],
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "range": "A:Z",
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-000000000006",
+        "name": "Dedupe Check",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          320
+        ],
+        "parameters": {
+          "jsCode": "const lead = $('Normalize & Assign Variant').first().json;\nconst existing = $input.all().map(i => i.json);\nconst sameEmail = (r) => (r.email || '').toString().trim().toLowerCase() === lead.email;\nconst optedOut = existing.some(r => sameEmail(r) && String(r.status || '').toLowerCase() === 'opted_out');\nconst active = existing.some(r => sameEmail(r) && String(r.status || '').toLowerCase() === 'active');\nconst is_new = !!lead.email && !optedOut && !active;\nconst reason = optedOut ? 'opted_out' : (active ? 'already_active' : (!lead.email ? 'missing_email' : 'new'));\nreturn [{ json: { ...lead, is_new: is_new, dedupe_reason: reason } }];"
+        }
+      },
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-000000000007",
+        "name": "Is New Lead?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          1100,
+          320
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "loose",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "id": "is-new",
+                "leftValue": "={{ $json.is_new }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-000000000008",
+        "name": "Append New Lead",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          1340,
+          200
+        ],
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "lead_id": "={{ $json.lead_id }}",
+              "name": "={{ $json.name }}",
+              "email": "={{ $json.email }}",
+              "phone": "={{ $json.phone }}",
+              "company": "={{ $json.company }}",
+              "pain_points": "={{ $json.pain_points }}",
+              "source": "={{ $json.source }}",
+              "sequence_id": "={{ $json.sequence_id }}",
+              "variant": "={{ $json.variant }}",
+              "current_step": "={{ $json.current_step }}",
+              "status": "={{ $json.status }}",
+              "next_action_at": "={{ $json.next_action_at }}",
+              "last_sent_at": "={{ $json.last_sent_at }}",
+              "last_channel": "={{ $json.last_channel }}",
+              "opens": "={{ $json.opens }}",
+              "replies": "={{ $json.replies }}",
+              "enrolled_at": "={{ $json.enrolled_at }}",
+              "interaction_log": "={{ $json.interaction_log }}",
+              "notes": "={{ $json.notes }}"
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-000000000009",
+        "name": "Respond Enrolled",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1560,
+          200
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ { \"status\": \"enrolled\", \"lead_id\": $json.lead_id, \"variant\": $json.variant } }}",
+          "options": {}
+        }
+      },
+      {
+        "id": "b2e1d3f2-2222-4b02-8002-00000000000a",
+        "name": "Respond Skipped",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1340,
+          460
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ { \"status\": \"skipped\", \"reason\": $json.dedupe_reason, \"email\": $json.email } }}",
+          "options": {}
+        }
+      }
+    ],
+    "connections": {
+      "Enroll Webhook": {
+        "main": [
+          [
+            {
+              "node": "Normalize & Assign Variant",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Manual Test": {
+        "main": [
+          [
+            {
+              "node": "Sample Lead",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Sample Lead": {
+        "main": [
+          [
+            {
+              "node": "Normalize & Assign Variant",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Normalize & Assign Variant": {
+        "main": [
+          [
+            {
+              "node": "Read Lead Ledger",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read Lead Ledger": {
+        "main": [
+          [
+            {
+              "node": "Dedupe Check",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Dedupe Check": {
+        "main": [
+          [
+            {
+              "node": "Is New Lead?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Is New Lead?": {
+        "main": [
+          [
+            {
+              "node": "Append New Lead",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond Skipped",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Append New Lead": {
+        "main": [
+          [
+            {
+              "node": "Respond Enrolled",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "errorWorkflow": "1DtuTLDljtcCMXyl"
+    }
+  },
+  {
+    "name": "NurtureFlow AI \u2014 \u2461 Sequence Engine",
+    "nodes": [
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-000000000001",
+        "name": "Every 30 Minutes",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.3,
+        "position": [
+          0,
+          400
+        ],
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "minutes",
+                "minutesInterval": 30
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-000000000002",
+        "name": "Read Sequence Steps",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          220,
+          400
+        ],
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1974416804",
+            "cachedResultName": "Sequences"
+          },
+          "range": "A:Z",
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-000000000003",
+        "name": "Read Lead Ledger",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "executeOnce": true,
+        "position": [
+          440,
+          400
+        ],
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "range": "A:Z",
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-000000000004",
+        "name": "Select Due Leads",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          660,
+          400
+        ],
+        "parameters": {
+          "jsCode": "const now = new Date();\nconst leads = $input.all().map(i => i.json);\nconst seqRows = $('Read Sequence Steps').all().map(i => i.json);\n\nconst seqMap = {};\nfor (const r of seqRows) {\n  const sid = r.sequence_id;\n  if (!sid) continue;\n  if (!seqMap[sid]) seqMap[sid] = [];\n  seqMap[sid].push({\n    step: Number(r.step),\n    channel: String(r.channel || 'email').toLowerCase(),\n    delay_hours: Number(r.delay_hours || 0),\n    intent: r.intent || '',\n    variant_a_angle: r.variant_a_angle || '',\n    variant_b_angle: r.variant_b_angle || ''\n  });\n}\nObject.keys(seqMap).forEach(k => seqMap[k].sort((a, b) => a.step - b.step));\n\nconst out = [];\nfor (const lead of leads) {\n  if (!lead || !lead.lead_id) continue;\n  if (String(lead.status || '').toLowerCase() !== 'active') continue;\n  const due = lead.next_action_at ? new Date(lead.next_action_at) : now;\n  if (!isNaN(due.getTime()) && due > now) continue;\n\n  const sid = lead.sequence_id || 'seq_default';\n  const steps = seqMap[sid] || [];\n  const curStep = Number(lead.current_step || 0);\n  const stepCfg = steps.find(s => s.step === curStep);\n\n  if (!stepCfg) { out.push({ json: { ...lead, action: 'complete' } }); continue; }\n\n  const variant = String(lead.variant || 'A').toUpperCase();\n  const angle = variant === 'B' ? stepCfg.variant_b_angle : stepCfg.variant_a_angle;\n  const nextStep = curStep + 1;\n  const nextCfg = steps.find(s => s.step === nextStep);\n\n  out.push({ json: {\n    ...lead,\n    action: 'send',\n    channel: stepCfg.channel,\n    intent: stepCfg.intent,\n    angle: angle,\n    variant: variant,\n    step: curStep,\n    next_step: nextStep,\n    next_delay_hours: nextCfg ? nextCfg.delay_hours : null,\n    is_last: !nextCfg\n  } });\n}\nreturn out;"
+        }
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-000000000005",
+        "name": "Has Message To Send?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.3,
+        "position": [
+          880,
+          400
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "version": 2,
+              "leftValue": "",
+              "caseSensitive": true,
+              "typeValidation": "loose"
+            },
+            "conditions": [
+              {
+                "id": "cond-send",
+                "leftValue": "={{ $json.action }}",
+                "rightValue": "send",
+                "operator": {
+                  "type": "string",
+                  "operation": "equals"
+                }
+              }
+            ],
+            "combinator": "and"
+          }
+        }
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-000000000006",
+        "name": "Generate Personalized Message",
+        "type": "@n8n/n8n-nodes-langchain.chainLlm",
+        "typeVersion": 1.9,
+        "position": [
+          1120,
+          300
+        ],
+        "parameters": {
+          "promptType": "define",
+          "text": "=You are a senior B2B follow-up copywriter writing on behalf of a consultant. Write ONE outbound {{ $json.channel }} message in a warm, human, concise tone. No clich\u00e9s, no hype, no emojis unless genuinely natural.\n\nLEAD CONTEXT\n- First name: {{ $json.name }}\n- Company: {{ $json.company }}\n- Their situation / pain points: {{ $json.pain_points }}\n- Prior interactions: {{ $json.interaction_log || 'none yet' }}\n- Follow-up step number: {{ $json.step }}\n- Goal of THIS message: {{ $json.intent }}\n- Creative angle (A/B variant {{ $json.variant }}): {{ $json.angle }}\n\nRULES\n- Address {{ $json.name }} by first name.\n- {{ $json.channel === 'sms' ? 'SMS: under 300 characters, plain text, ONE clear idea, no subject line, sign off as a real person. Put the text in body and leave subject empty.' : 'EMAIL: 60-120 words. Short compelling subject line. Short paragraphs separated by blank lines. End with one soft, specific call to action.' }}\n- Never invent facts about the lead beyond the context above.\n- Output JSON only, matching the required schema.",
+          "hasOutputParser": true
+        }
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-000000000007",
+        "name": "Gemini 2.5 Flash",
+        "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+        "typeVersion": 1.1,
+        "position": [
+          1120,
+          520
+        ],
+        "parameters": {
+          "modelName": "models/gemini-2.5-flash",
+          "options": {}
+        }
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-000000000008",
+        "name": "Message Schema",
+        "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+        "typeVersion": 1.3,
+        "position": [
+          1340,
+          520
+        ],
+        "parameters": {
+          "schemaType": "fromJson",
+          "jsonSchemaExample": "{\n  \"subject\": \"A short compelling subject line (leave empty for SMS)\",\n  \"body\": \"The full message body text.\"\n}"
+        }
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-000000000009",
+        "name": "Prepare Send + Next State",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1560,
+          300
+        ],
+        "parameters": {
+          "mode": "runOnceForEachItem",
+          "jsCode": "const llm = $json.output || $json;\nconst src = $('Select Due Leads').item.json;\nconst BASE = 'https://YOUR-N8N-HOST';\nconst now = new Date();\nconst channel = src.channel;\n\nlet subject = (llm.subject || '').toString().trim();\nlet bodyText = (llm.body || '').toString().trim();\n\nlet status = 'active';\nlet nextActionAt = '';\nif (src.is_last) {\n  status = 'completed';\n  nextActionAt = now.toISOString();\n} else {\n  const next = new Date(now.getTime() + Number(src.next_delay_hours || 0) * 3600000);\n  nextActionAt = next.toISOString();\n}\n\nconst pixel = '<img src=\"' + BASE + '/webhook/nf-open?lead=' + encodeURIComponent(src.lead_id) + '&step=' + src.step + '\" width=\"1\" height=\"1\" alt=\"\" style=\"display:none\">';\nconst unsub = BASE + '/webhook/nf-optout?lead=' + encodeURIComponent(src.lead_id);\nconst paras = bodyText.split(/\\n+/).map(p => '<p>' + p + '</p>').join('');\nconst htmlBody = '<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1a1a1a\">' + paras + '<hr style=\"border:none;border-top:1px solid #eee;margin:18px 0\"><p style=\"font-size:12px;color:#999\">Not the right time? <a href=\"' + unsub + '\">Unsubscribe</a></p>' + pixel + '</div>';\n\nreturn { json: {\n  lead_id: src.lead_id,\n  name: src.name,\n  email: src.email,\n  phone: src.phone,\n  company: src.company,\n  sequence_id: src.sequence_id,\n  variant: src.variant,\n  channel: channel,\n  step: src.step,\n  next_step: src.next_step,\n  subject: subject || ('Following up, ' + src.name),\n  body_text: bodyText,\n  html_body: htmlBody,\n  sms_text: bodyText.slice(0, 320),\n  status: status,\n  next_action_at: nextActionAt,\n  last_sent_at: now.toISOString(),\n  last_channel: channel\n} };"
+        }
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-00000000000a",
+        "name": "Route by Channel",
+        "type": "n8n-nodes-base.switch",
+        "typeVersion": 3.4,
+        "position": [
+          1780,
+          300
+        ],
+        "parameters": {
+          "mode": "rules",
+          "rules": {
+            "values": [
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": false,
+                    "leftValue": "",
+                    "typeValidation": "loose",
+                    "version": 2
+                  },
+                  "conditions": [
+                    {
+                      "id": "r-email",
+                      "leftValue": "={{ $json.channel }}",
+                      "rightValue": "email",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "email"
+              },
+              {
+                "conditions": {
+                  "options": {
+                    "caseSensitive": false,
+                    "leftValue": "",
+                    "typeValidation": "loose",
+                    "version": 2
+                  },
+                  "conditions": [
+                    {
+                      "id": "r-sms",
+                      "leftValue": "={{ $json.channel }}",
+                      "rightValue": "sms",
+                      "operator": {
+                        "type": "string",
+                        "operation": "equals"
+                      }
+                    }
+                  ],
+                  "combinator": "and"
+                },
+                "renameOutput": true,
+                "outputKey": "sms"
+              }
+            ]
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-00000000000b",
+        "name": "Send Email (Gmail)",
+        "type": "n8n-nodes-base.gmail",
+        "typeVersion": 2.2,
+        "position": [
+          2020,
+          200
+        ],
+        "parameters": {
+          "resource": "message",
+          "operation": "send",
+          "sendTo": "={{ $json.email }}",
+          "subject": "={{ $json.subject }}",
+          "emailType": "html",
+          "message": "={{ $json.html_body }}",
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-00000000000c",
+        "name": "Send SMS (Twilio)",
+        "type": "n8n-nodes-base.twilio",
+        "typeVersion": 1,
+        "position": [
+          2020,
+          400
+        ],
+        "parameters": {
+          "resource": "sms",
+          "operation": "send",
+          "from": "+15555550000",
+          "to": "={{ $json.phone }}",
+          "message": "={{ $json.sms_text }}",
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-00000000000d",
+        "name": "Advance Lead State",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          2260,
+          300
+        ],
+        "parameters": {
+          "operation": "appendOrUpdate",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "matchingColumns": [
+              "lead_id"
+            ],
+            "value": {
+              "lead_id": "={{ $('Prepare Send + Next State').item.json.lead_id }}",
+              "current_step": "={{ $('Prepare Send + Next State').item.json.next_step }}",
+              "status": "={{ $('Prepare Send + Next State').item.json.status }}",
+              "next_action_at": "={{ $('Prepare Send + Next State').item.json.next_action_at }}",
+              "last_sent_at": "={{ $('Prepare Send + Next State').item.json.last_sent_at }}",
+              "last_channel": "={{ $('Prepare Send + Next State').item.json.last_channel }}"
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-00000000000e",
+        "name": "Log Send Activity",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          2480,
+          300
+        ],
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1409970350",
+            "cachedResultName": "Activity Log"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "timestamp": "={{ $('Prepare Send + Next State').item.json.last_sent_at }}",
+              "lead_id": "={{ $('Prepare Send + Next State').item.json.lead_id }}",
+              "email": "={{ $('Prepare Send + Next State').item.json.email }}",
+              "event": "sent",
+              "channel": "={{ $('Prepare Send + Next State').item.json.channel }}",
+              "step": "={{ $('Prepare Send + Next State').item.json.step }}",
+              "variant": "={{ $('Prepare Send + Next State').item.json.variant }}",
+              "subject": "={{ $('Prepare Send + Next State').item.json.subject }}",
+              "detail": "={{ $('Prepare Send + Next State').item.json.body_text }}"
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "a1f0c2e1-1111-4a01-8001-00000000000f",
+        "name": "Mark Sequence Complete",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          1120,
+          620
+        ],
+        "parameters": {
+          "operation": "appendOrUpdate",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "matchingColumns": [
+              "lead_id"
+            ],
+            "value": {
+              "lead_id": "={{ $json.lead_id }}",
+              "status": "completed",
+              "next_action_at": "={{ $now.toISO() }}"
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      }
+    ],
+    "connections": {
+      "Every 30 Minutes": {
+        "main": [
+          [
+            {
+              "node": "Read Sequence Steps",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read Sequence Steps": {
+        "main": [
+          [
+            {
+              "node": "Read Lead Ledger",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read Lead Ledger": {
+        "main": [
+          [
+            {
+              "node": "Select Due Leads",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Select Due Leads": {
+        "main": [
+          [
+            {
+              "node": "Has Message To Send?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Has Message To Send?": {
+        "main": [
+          [
+            {
+              "node": "Generate Personalized Message",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Mark Sequence Complete",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Generate Personalized Message": {
+        "main": [
+          [
+            {
+              "node": "Prepare Send + Next State",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Gemini 2.5 Flash": {
+        "ai_languageModel": [
+          [
+            {
+              "node": "Generate Personalized Message",
+              "type": "ai_languageModel",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Message Schema": {
+        "ai_outputParser": [
+          [
+            {
+              "node": "Generate Personalized Message",
+              "type": "ai_outputParser",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Prepare Send + Next State": {
+        "main": [
+          [
+            {
+              "node": "Route by Channel",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Route by Channel": {
+        "main": [
+          [
+            {
+              "node": "Send Email (Gmail)",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Send SMS (Twilio)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Send Email (Gmail)": {
+        "main": [
+          [
+            {
+              "node": "Advance Lead State",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Send SMS (Twilio)": {
+        "main": [
+          [
+            {
+              "node": "Advance Lead State",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Advance Lead State": {
+        "main": [
+          [
+            {
+              "node": "Log Send Activity",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "errorWorkflow": "1DtuTLDljtcCMXyl"
+    }
+  },
+  {
+    "name": "NurtureFlow AI \u2014 \u2462 Engagement Listener",
+    "nodes": [
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000001",
+        "name": "Email Reply Trigger",
+        "type": "n8n-nodes-base.gmailTrigger",
+        "typeVersion": 1.4,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "pollTimes": {
+            "item": [
+              {
+                "mode": "everyMinute"
+              }
+            ]
+          },
+          "simple": true,
+          "filters": {}
+        }
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000002",
+        "name": "Read Ledger (Reply)",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "executeOnce": true,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "range": "A:Z",
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000003",
+        "name": "Match Reply To Lead",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "jsCode": "const emails = $('Email Reply Trigger').all().map(i => i.json);\nconst ledger = $input.all().map(i => i.json);\nconst extract = (s) => { const m = String(s || '').match(/<([^>]+)>/); return (m ? m[1] : String(s || '')).trim().toLowerCase(); };\nconst findLead = (em) => ledger.find(r => (r.email || '').toString().trim().toLowerCase() === em);\nconst out = [];\nfor (const e of emails) {\n  const from = extract(e.from || e.From || (e.headers && e.headers.from));\n  const lead = findLead(from);\n  if (!lead) continue;\n  if (String(lead.status || '').toLowerCase() === 'opted_out') continue;\n  out.push({ json: {\n    lead_id: lead.lead_id,\n    name: lead.name,\n    email: lead.email,\n    variant: lead.variant,\n    current_step: lead.current_step,\n    subject: e.subject || '',\n    snippet: (e.snippet || e.text || '').toString().slice(0, 280),\n    replied_at: new Date().toISOString(),\n    replies: Number(lead.replies || 0) + 1\n  } });\n}\nreturn out;"
+        }
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000004",
+        "name": "Flag Replied",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          660,
+          0
+        ],
+        "parameters": {
+          "operation": "appendOrUpdate",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "matchingColumns": [
+              "lead_id"
+            ],
+            "value": {
+              "lead_id": "={{ $json.lead_id }}",
+              "status": "replied",
+              "replies": "={{ $json.replies }}",
+              "next_action_at": ""
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000005",
+        "name": "Log Reply",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          880,
+          0
+        ],
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1409970350",
+            "cachedResultName": "Activity Log"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "timestamp": "={{ $json.replied_at }}",
+              "lead_id": "={{ $json.lead_id }}",
+              "email": "={{ $json.email }}",
+              "event": "reply",
+              "channel": "email",
+              "step": "={{ $json.current_step }}",
+              "variant": "={{ $json.variant }}",
+              "subject": "={{ $json.subject }}",
+              "detail": "={{ $json.snippet }}"
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000006",
+        "name": "Alert Rep (Slack)",
+        "type": "n8n-nodes-base.slack",
+        "typeVersion": 2.5,
+        "position": [
+          1100,
+          0
+        ],
+        "parameters": {
+          "resource": "message",
+          "operation": "post",
+          "select": "channel",
+          "channelId": {
+            "__rl": true,
+            "mode": "name",
+            "value": "#leads",
+            "cachedResultName": "#leads"
+          },
+          "messageType": "text",
+          "text": "=:bell: *{{ $json.name }}* just replied! (lead `{{ $json.lead_id }}`, variant {{ $json.variant }})\n> {{ $json.snippet }}\nSequence auto-paused \u2014 time to take over.",
+          "otherOptions": {},
+          "authentication": "oAuth2"
+        },
+        "onError": "continueRegularOutput",
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 3000
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000007",
+        "name": "Open Pixel Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.1,
+        "position": [
+          0,
+          280
+        ],
+        "parameters": {
+          "httpMethod": "GET",
+          "path": "nf-open",
+          "responseMode": "responseNode",
+          "options": {}
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000008",
+        "name": "Prep Open + Pixel",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          280
+        ],
+        "parameters": {
+          "jsCode": "const item = $input.first().json;\nconst q = item.query || {};\nconst gif = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';\nreturn [{\n  json: {\n    lead_id: (q.lead || '').toString(),\n    step: (q.step || '').toString(),\n    ts: new Date().toISOString()\n  },\n  binary: {\n    data: { data: gif, mimeType: 'image/gif', fileName: 'p.gif' }\n  }\n}];"
+        }
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000009",
+        "name": "Return Pixel",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          440,
+          200
+        ],
+        "parameters": {
+          "respondWith": "binary",
+          "responseDataSource": "set",
+          "inputFieldName": "data",
+          "options": {}
+        }
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-00000000000a",
+        "name": "Log Open",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          440,
+          360
+        ],
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1409970350",
+            "cachedResultName": "Activity Log"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "timestamp": "={{ $json.ts }}",
+              "lead_id": "={{ $json.lead_id }}",
+              "email": "",
+              "event": "open",
+              "channel": "email",
+              "step": "={{ $json.step }}",
+              "variant": "",
+              "subject": "",
+              "detail": "tracking pixel"
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-00000000000b",
+        "name": "Optout Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.1,
+        "position": [
+          0,
+          560
+        ],
+        "parameters": {
+          "httpMethod": "GET",
+          "path": "nf-optout",
+          "responseMode": "responseNode",
+          "options": {}
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-00000000000c",
+        "name": "Flag Opted Out",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          220,
+          560
+        ],
+        "parameters": {
+          "operation": "appendOrUpdate",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "matchingColumns": [
+              "lead_id"
+            ],
+            "value": {
+              "lead_id": "={{ $('Optout Webhook').item.json.query.lead }}",
+              "status": "opted_out",
+              "next_action_at": ""
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-00000000000d",
+        "name": "Log Optout",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          440,
+          560
+        ],
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1409970350",
+            "cachedResultName": "Activity Log"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "timestamp": "={{ $now.toISO() }}",
+              "lead_id": "={{ $('Optout Webhook').item.json.query.lead }}",
+              "email": "",
+              "event": "optout",
+              "channel": "email",
+              "step": "",
+              "variant": "",
+              "subject": "",
+              "detail": "unsubscribe link"
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-00000000000e",
+        "name": "Return Optout Page",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          660,
+          560
+        ],
+        "parameters": {
+          "respondWith": "text",
+          "responseBody": "You've been unsubscribed and won't receive further messages. Thanks for letting us know.",
+          "options": {}
+        }
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-00000000000f",
+        "name": "Inbound SMS Webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.1,
+        "position": [
+          0,
+          820
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "nf-sms",
+          "responseMode": "responseNode",
+          "options": {}
+        },
+        "onError": "continueRegularOutput"
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000010",
+        "name": "Respond TwiML",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          220,
+          820
+        ],
+        "parameters": {
+          "respondWith": "text",
+          "responseBody": "<Response></Response>",
+          "options": {}
+        }
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000011",
+        "name": "Read Ledger (SMS)",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          440,
+          820
+        ],
+        "parameters": {
+          "operation": "read",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "range": "A:Z",
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000012",
+        "name": "Match SMS STOP",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          660,
+          820
+        ],
+        "parameters": {
+          "jsCode": "const body = $('Inbound SMS Webhook').first().json.body || {};\nconst from = (body.From || '').toString().trim();\nconst text = (body.Body || '').toString().trim().toUpperCase();\nconst ledger = $input.all().map(i => i.json);\nconst norm = (p) => String(p || '').replace(/[^0-9+]/g, '');\nconst isStop = /\\b(STOP|STOPALL|UNSUBSCRIBE|CANCEL|END|QUIT)\\b/.test(text);\nconst out = [];\nif (isStop && from) {\n  const lead = ledger.find(r => norm(r.phone) === norm(from));\n  if (lead) out.push({ json: { lead_id: lead.lead_id, email: lead.email, phone: from, ts: new Date().toISOString() } });\n}\nreturn out;"
+        }
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000013",
+        "name": "Flag SMS Opt-Out",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          880,
+          820
+        ],
+        "parameters": {
+          "operation": "appendOrUpdate",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "0",
+            "cachedResultName": "Leads"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "matchingColumns": [
+              "lead_id"
+            ],
+            "value": {
+              "lead_id": "={{ $json.lead_id }}",
+              "status": "opted_out",
+              "next_action_at": ""
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      },
+      {
+        "id": "c3a2b4e3-3333-4c03-8003-000000000014",
+        "name": "Log SMS Opt-Out",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          1100,
+          820
+        ],
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1409970350",
+            "cachedResultName": "Activity Log"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "timestamp": "={{ $json.ts }}",
+              "lead_id": "={{ $json.lead_id }}",
+              "email": "={{ $json.email }}",
+              "event": "optout",
+              "channel": "sms",
+              "step": "",
+              "variant": "",
+              "subject": "",
+              "detail": "SMS STOP keyword"
+            }
+          },
+          "options": {}
+        },
+        "retryOnFail": true,
+        "maxTries": 3
+      }
+    ],
+    "connections": {
+      "Email Reply Trigger": {
+        "main": [
+          [
+            {
+              "node": "Read Ledger (Reply)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read Ledger (Reply)": {
+        "main": [
+          [
+            {
+              "node": "Match Reply To Lead",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Match Reply To Lead": {
+        "main": [
+          [
+            {
+              "node": "Flag Replied",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Flag Replied": {
+        "main": [
+          [
+            {
+              "node": "Log Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Log Reply": {
+        "main": [
+          [
+            {
+              "node": "Alert Rep (Slack)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Open Pixel Webhook": {
+        "main": [
+          [
+            {
+              "node": "Prep Open + Pixel",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Prep Open + Pixel": {
+        "main": [
+          [
+            {
+              "node": "Return Pixel",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Return Pixel": {
+        "main": [
+          [
+            {
+              "node": "Log Open",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Optout Webhook": {
+        "main": [
+          [
+            {
+              "node": "Flag Opted Out",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Flag Opted Out": {
+        "main": [
+          [
+            {
+              "node": "Log Optout",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Log Optout": {
+        "main": [
+          [
+            {
+              "node": "Return Optout Page",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Inbound SMS Webhook": {
+        "main": [
+          [
+            {
+              "node": "Respond TwiML",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Respond TwiML": {
+        "main": [
+          [
+            {
+              "node": "Read Ledger (SMS)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Read Ledger (SMS)": {
+        "main": [
+          [
+            {
+              "node": "Match SMS STOP",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Match SMS STOP": {
+        "main": [
+          [
+            {
+              "node": "Flag SMS Opt-Out",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Flag SMS Opt-Out": {
+        "main": [
+          [
+            {
+              "node": "Log SMS Opt-Out",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "errorWorkflow": "1DtuTLDljtcCMXyl"
+    }
+  },
+  {
+    "name": "NurtureFlow AI \u2014 \u2463 Error Handler",
+    "nodes": [
+      {
+        "id": "d4b3c5f4-4444-4d04-8004-000000000001",
+        "name": "On Workflow Error",
+        "type": "n8n-nodes-base.errorTrigger",
+        "typeVersion": 1,
+        "position": [
+          0,
+          300
+        ],
+        "parameters": {}
+      },
+      {
+        "id": "d4b3c5f4-4444-4d04-8004-000000000002",
+        "name": "Format Error",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          240,
+          300
+        ],
+        "parameters": {
+          "jsCode": "const e = $input.first().json;\nconst wf = (e.workflow && e.workflow.name) || 'unknown workflow';\nconst node = (e.execution && e.execution.lastNodeExecuted) || ((e.error && e.error.node && e.error.node.name)) || 'unknown node';\nconst msg = (e.execution && e.execution.error && e.execution.error.message) || (e.error && e.error.message) || 'unknown error';\nconst url = (e.execution && e.execution.url) || '';\nconst ts = new Date().toISOString();\nreturn [{ json: { wf: wf, node: node, msg: msg, url: url, ts: ts } }];"
+        }
+      },
+      {
+        "id": "d4b3c5f4-4444-4d04-8004-000000000003",
+        "name": "Alert Error (Slack)",
+        "type": "n8n-nodes-base.slack",
+        "typeVersion": 2.5,
+        "position": [
+          480,
+          200
+        ],
+        "parameters": {
+          "resource": "message",
+          "operation": "post",
+          "select": "channel",
+          "channelId": {
+            "__rl": true,
+            "mode": "name",
+            "value": "#alerts",
+            "cachedResultName": "#alerts"
+          },
+          "messageType": "text",
+          "text": "=:rotating_light: *NurtureFlow error* in workflow *{{ $json.wf }}*\nNode: `{{ $json.node }}`\nError: {{ $json.msg }}\n{{ $json.url ? '<' + $json.url + '|Open execution>' : '' }}",
+          "otherOptions": {},
+          "authentication": "oAuth2"
+        },
+        "onError": "continueRegularOutput",
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 3000
+      },
+      {
+        "id": "d4b3c5f4-4444-4d04-8004-000000000004",
+        "name": "Log Error",
+        "type": "n8n-nodes-base.googleSheets",
+        "typeVersion": 4.7,
+        "position": [
+          480,
+          400
+        ],
+        "parameters": {
+          "operation": "append",
+          "documentId": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1sCE97DdXvnjEmzndu3_ohUdv7KiqYY64ff72nysl0BU",
+            "cachedResultName": "NurtureFlow AI \u2014 Lead Ledger"
+          },
+          "sheetName": {
+            "__rl": true,
+            "mode": "list",
+            "value": "1409970350",
+            "cachedResultName": "Activity Log"
+          },
+          "columns": {
+            "mappingMode": "defineBelow",
+            "value": {
+              "timestamp": "={{ $('Format Error').item.json.ts }}",
+              "lead_id": "",
+              "email": "",
+              "event": "error",
+              "channel": "system",
+              "step": "",
+              "variant": "",
+              "subject": "={{ $('Format Error').item.json.node }}",
+              "detail": "={{ $('Format Error').item.json.wf }}: {{ $('Format Error').item.json.msg }}"
+            }
+          },
+          "options": {}
+        },
+        "onError": "continueRegularOutput",
+        "retryOnFail": true,
+        "maxTries": 3
+      }
+    ],
+    "connections": {
+      "On Workflow Error": {
+        "main": [
+          [
+            {
+              "node": "Format Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Format Error": {
+        "main": [
+          [
+            {
+              "node": "Alert Error (Slack)",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Alert Error (Slack)": {
+        "main": [
+          [
+            {
+              "node": "Log Error",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1"
+    }
+  }
+]

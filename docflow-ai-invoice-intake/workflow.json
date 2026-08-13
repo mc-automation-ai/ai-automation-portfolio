@@ -1,0 +1,386 @@
+{
+  "name": "DocFlow AI \u2014 Invoice Intake & Extraction",
+  "nodes": [
+    {
+      "id": "a1f0c2e4-1b2c-4d3e-8f10-aa0011223344",
+      "name": "Gmail Trigger - New Invoice Email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        464
+      ],
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "has:attachment filename:pdf"
+        },
+        "options": {
+          "downloadAttachments": true,
+          "dataPropertyAttachmentsPrefixName": "attachment_"
+        }
+      }
+    },
+    {
+      "id": "b2e1d3f5-2c3d-4e4f-9a21-bb1122334455",
+      "name": "Read PDF Text",
+      "type": "n8n-nodes-base.readPDF",
+      "typeVersion": 1,
+      "position": [
+        224,
+        464
+      ],
+      "parameters": {
+        "binaryPropertyName": "attachment_0"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "a15c67c9-7aba-412f-a9d8-aceed27ca882",
+      "name": "OpenRouter Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        528,
+        432
+      ],
+      "parameters": {
+        "model": "openrouter/owl-alpha",
+        "options": {}
+      }
+    },
+    {
+      "id": "d4a3f5b7-4e5f-4a6b-bc43-dd3344556677",
+      "name": "Extract Invoice Fields",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        208
+      ],
+      "parameters": {
+        "text": "={{ $json.text }}",
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"invoiceNumber\": { \"type\": \"string\", \"description\": \"The invoice or document number\" },\n    \"vendorName\": { \"type\": \"string\", \"description\": \"The supplier / vendor / biller name\" },\n    \"invoiceDate\": { \"type\": \"string\", \"description\": \"Issue date as ISO YYYY-MM-DD\" },\n    \"dueDate\": { \"type\": \"string\", \"description\": \"Payment due date as ISO YYYY-MM-DD\" },\n    \"currency\": { \"type\": \"string\", \"description\": \"ISO currency code, e.g. USD\" },\n    \"subtotal\": { \"type\": \"number\", \"description\": \"Amount before tax, number only\" },\n    \"tax\": { \"type\": \"number\", \"description\": \"Tax amount, number only\" },\n    \"total\": { \"type\": \"number\", \"description\": \"Grand total due, number only\" },\n    \"lineItems\": { \"type\": \"array\", \"items\": { \"type\": \"object\", \"properties\": { \"description\": { \"type\": \"string\" }, \"quantity\": { \"type\": \"number\" }, \"unitPrice\": { \"type\": \"number\" }, \"amount\": { \"type\": \"number\" } } } }\n  },\n  \"required\": [\"invoiceNumber\", \"vendorName\", \"total\"]\n}",
+        "options": {
+          "systemPromptTemplate": "You are an expert accounts-payable data extractor. Extract invoice fields exactly as they appear in the document. Use ISO dates (YYYY-MM-DD). Monetary values must be plain numbers with no currency symbols or thousands separators. If a field is genuinely absent, omit it rather than guessing."
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "e5b4a6c8-5f6a-4b7c-cd54-ee4455667788",
+      "name": "Validate & Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const data = $json.output || {};\nconst num = (v) => {\n  if (v === null || v === undefined || v === '') return null;\n  const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/[^0-9.\\-]/g, ''));\n  return Number.isFinite(n) ? n : null;\n};\nconst subtotal = num(data.subtotal);\nconst tax = num(data.tax);\nconst total = num(data.total);\nconst notes = [];\nlet status = 'VALID';\nif (!data.invoiceNumber) { notes.push('Missing invoice number'); status = 'NEEDS REVIEW'; }\nif (!data.vendorName) { notes.push('Missing vendor name'); status = 'NEEDS REVIEW'; }\nif (total === null) { notes.push('Missing total amount'); status = 'NEEDS REVIEW'; }\nif (subtotal !== null && tax !== null && total !== null && Math.abs((subtotal + tax) - total) > 0.02) {\n  notes.push('Totals do not reconcile (' + subtotal + ' + ' + tax + ' != ' + total + ')');\n  status = 'NEEDS REVIEW';\n}\nconst APPROVAL_THRESHOLD = 5000;\nconst requiresApproval = total !== null && total >= APPROVAL_THRESHOLD;\nif (requiresApproval && status === 'VALID') { status = 'NEEDS APPROVAL'; }\nconst lineItems = Array.isArray(data.lineItems) ? data.lineItems : [];\nlet from = '', subject = '';\ntry { const e = $('Gmail Trigger - New Invoice Email').item.json; const f = e.from; from = (f && f.value && f.value[0] && f.value[0].address) ? f.value[0].address : (f && typeof f === 'object' && f.text ? f.text : (typeof f === 'string' ? f : '')); subject = e.subject || e.Subject || ''; } catch (err) {}\nreturn {\n  invoiceNumber: data.invoiceNumber || '',\n  vendorName: data.vendorName || '',\n  invoiceDate: data.invoiceDate || '',\n  dueDate: data.dueDate || '',\n  currency: data.currency || '',\n  subtotal,\n  tax,\n  total,\n  lineItemCount: lineItems.length,\n  lineItems: JSON.stringify(lineItems),\n  status,\n  requiresApproval,\n  validationNotes: notes.join('; '),\n  sourceFrom: from,\n  sourceSubject: subject,\n  processedAt: new Date().toISOString()\n};"
+      }
+    },
+    {
+      "id": "f6c5b7d9-6a7b-4c8d-de65-ff5566778899",
+      "name": "Append to Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1024,
+        320
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1_F0zWiMJPmxcLBZ7VKtRGkTtSdE0NBOxFolk3G4E-c0",
+          "cachedResultName": "DocFlow AI \u2014 Invoice Ledger"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Invoices",
+          "cachedResultName": "Invoices"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "valueInputMode": "USER_ENTERED"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "a7d6c8ea-7b8c-4d9e-ef76-006677889900",
+      "name": "Needs Attention?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1248,
+        320
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-1",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "VALID",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "b8e7d9fb-8c9d-4eaf-fa87-117788990011",
+      "name": "Alert: Needs Review or Approval",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        1472,
+        224
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "docflow-ai",
+          "cachedResultName": "docflow-ai"
+        },
+        "text": "=:rotating_light: *DocFlow AI \u2014 invoice needs attention*\n*Status:* {{ $json.status }}\n*Vendor:* {{ $json.vendorName }}\n*Invoice #:* {{ $json.invoiceNumber }}\n*Total:* {{ $json.currency }} {{ $json.total }}\n*Notes:* {{ $json.validationNotes || 'High-value invoice \u2014 manual approval required' }}\n*From:* {{ $json.sourceFrom }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "c9f8eafc-9dae-4fba-ab98-228899001122",
+      "name": "Notify: Logged Successfully",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        1472,
+        416
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "docflow-ai",
+          "cachedResultName": "docflow-ai"
+        },
+        "text": "=:white_check_mark: *Invoice logged* \u2014 {{ $json.vendorName }} | {{ $json.invoiceNumber }} | {{ $json.currency }} {{ $json.total }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "daf9fbad-aebf-4acb-bca9-339900112233",
+      "name": "Alert: Processing Failed",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.5,
+      "position": [
+        512,
+        608
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "docflow-ai",
+          "cachedResultName": "docflow-ai"
+        },
+        "text": "=:x: *DocFlow AI \u2014 could not process an attachment*\nThe PDF could not be read (it may be scanned/image-only or encrypted) and needs manual handling.\n*Error:* {{ ($json.error && $json.error.message) ? $json.error.message : 'PDF text extraction failed' }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "ebfa0cbe-bf0a-4bdc-cdba-44aa11223344",
+      "name": "Setup Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -112,
+        -32
+      ],
+      "parameters": {
+        "content": "## DocFlow AI \u2014 Invoice Intake\n\n**Ledger is connected** \u2192 Google Sheet \"DocFlow AI \u2014 Invoice Ledger\", tab `Invoices` (headers + a sample row already seeded).\n\n**Before activating, set:**\n1. **Slack nodes** \u2192 set channel `docflow-ai` (or your channel)\n2. Confirm the Gmail filter \u2014 currently any email with a PDF attachment.\n\nDeployed **INACTIVE** \u2014 review, then toggle Active.",
+        "height": 448,
+        "width": 360,
+        "color": 4
+      }
+    },
+    {
+      "id": "fcab1dcf-ca1b-4ced-deab-55bb22334455",
+      "name": "Logic Notes",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        816,
+        -128
+      ],
+      "parameters": {
+        "content": "### Validation gate\nFlags **NEEDS REVIEW** if a required field is missing or `subtotal + tax \u2260 total`.\nFlags **NEEDS APPROVAL** if total \u2265 **$5,000**.\nClean invoices route to the success notification; everything else fires an alert.\n\n_Read PDF reads the text layer only \u2014 scanned/image PDFs route to the failure alert (add an OCR / vision-model step for those)._",
+        "height": 372,
+        "width": 340,
+        "color": 5
+      }
+    }
+  ],
+  "connections": {
+    "Gmail Trigger - New Invoice Email": {
+      "main": [
+        [
+          {
+            "node": "Read PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Extract Invoice Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert: Processing Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Extract Invoice Fields",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Invoice Fields": {
+      "main": [
+        [
+          {
+            "node": "Validate & Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Normalize": {
+      "main": [
+        [
+          {
+            "node": "Append to Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Ledger": {
+      "main": [
+        [
+          {
+            "node": "Needs Attention?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Attention?": {
+      "main": [
+        [
+          {
+            "node": "Alert: Needs Review or Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify: Logged Successfully",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  }
+}
